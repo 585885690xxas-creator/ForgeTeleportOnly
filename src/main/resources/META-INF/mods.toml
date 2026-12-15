@@ -1,0 +1,26 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+
+[[mods]]
+modId="forge_teleport_only"
+version="1.0.0"
+displayName="ForgeTeleportOnly"
+displayTest="IGNORE_ALL_VERSION"
+description='''
+Lets players without OP use the vanilla /tp and /teleport commands. All other commands keep their normal permission checks.
+'''
+
+[[dependencies.forge_teleport_only]]
+modId="forge"
+mandatory=true
+versionRange="[47,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.forge_teleport_only]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1,1.21)"
+ordering="NONE"
+side="BOTH"
