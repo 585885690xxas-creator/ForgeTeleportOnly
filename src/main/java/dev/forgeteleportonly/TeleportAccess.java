@@ -35,8 +35,49 @@ import java.util.function.Predicate;
 @Mod.EventBusSubscriber(modid = ForgeTeleportOnly.MOD_ID)
 public final class TeleportAccess {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final Field REQUIREMENT = findRequirementField();
-    /** Prevents the re-executed command from being handled by this mod again. */
+    private static final Field REQUIREMENT;
+    private static final boolean DIRECT_ACCESS;
+    private static final Object UNSAFE;
+
+    static {
+        Field f = null;
+        boolean direct = false;
+        Object unsafe = null;
+        try {
+            f = CommandNode.class.getDeclaredField("requirement");
+            try {
+                f.setAccessible(true);
+                direct = true;
+            } catch (RuntimeException e) {
+                LOGGER.warn("[ForgeTeleportOnly] setAccessible failed ({}), trying Unsafe fallback", e.toString());
+                try {
+                    Class<?> uc = Class.forName("sun.misc.Unsafe");
+                    Field uf = uc.getDeclaredField("theUnsafe");
+                    uf.setAccessible(true);
+                    unsafe = uf.get(null);
+                } catch (ReflectiveOperationException | RuntimeException e2) {
+                    LOGGER.error("[ForgeTeleportOnly] Unsafe fallback unavailable", e2);
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            LOGGER.error("[ForgeTeleportOnly] Cannot find Brigadier CommandNode.requirement", e);
+        }
+        REQUIREMENT = f;
+        DIRECT_ACCESS = direct;
+        UNSAFE = unsafe;
+    }
+
+    private static void setRequirement(CommandNode<CommandSourceStack> node, Predicate<CommandSourceStack> value)
+            throws ReflectiveOperationException {
+        if (DIRECT_ACCESS) {
+            REQUIREMENT.set(node, value);
+            return;
+        }
+        Class<?> uc = UNSAFE.getClass();
+        long offset = (Long) uc.getMethod("objectFieldOffset", Field.class).invoke(UNSAFE, REQUIREMENT);
+        uc.getMethod("putObjectVolatile", Object.class, long.class, Object.class).invoke(UNSAFE, node, offset, value);
+    }
+
     private static final ThreadLocal<Boolean> RUNNING = ThreadLocal.withInitial(() -> false);
 
     private TeleportAccess() {
@@ -63,9 +104,11 @@ public final class TeleportAccess {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRegisterCommands(RegisterCommandsEvent event) {
-        if (REQUIREMENT == null) {
+        if (REQUIREMENT == null || (!DIRECT_ACCESS && UNSAFE == null)) {
+            LOGGER.error("[ForgeTeleportOnly] No way to modify command requirements; /tp stays vanilla");
             return;
         }
+        LOGGER.info("[ForgeTeleportOnly] RegisterCommandsEvent received (direct access: {})", DIRECT_ACCESS);
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
         CommandNode<CommandSourceStack> root = dispatcher.getRoot();
         CommandNode<CommandSourceStack> teleport = root.getChild("teleport");
@@ -114,6 +157,7 @@ public final class TeleportAccess {
         if (!isTeleportRoot || !(first.getRequirement() instanceof PlayerOrOriginal)) {
             return;
         }
+        LOGGER.info("[ForgeTeleportOnly] Re-running /{} for {} with temporary selector access", first.getName(), source.getTextName());
         event.setCanceled(true);
         String command = parse.getReader().getString();
         RUNNING.set(true);
@@ -130,9 +174,9 @@ public final class TeleportAccess {
             return;
         }
         try {
-            REQUIREMENT.set(node, new PlayerOrOriginal(current));
+            setRequirement(node, new PlayerOrOriginal(current));
             LOGGER.info("[ForgeTeleportOnly] Enabled /{} for players without OP", node.getName());
-        } catch (IllegalAccessException | RuntimeException e) {
+        } catch (ReflectiveOperationException | RuntimeException e) {
             LOGGER.error("[ForgeTeleportOnly] Failed to patch /{}", node.getName(), e);
         }
     }
