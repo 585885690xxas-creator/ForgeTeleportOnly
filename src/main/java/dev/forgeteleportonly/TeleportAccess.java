@@ -1,11 +1,15 @@
 package dev.forgeteleportonly;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.context.CommandContextBuilder;
+import com.mojang.brigadier.context.ParsedCommandNode;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.mojang.logging.LogUtils;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.event.CommandEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -13,6 +17,7 @@ import net.minecraftforge.fml.common.Mod;
 import org.slf4j.Logger;
 
 import java.lang.reflect.Field;
+import java.util.List;
 import java.util.function.Predicate;
 
 /**
@@ -31,6 +36,8 @@ import java.util.function.Predicate;
 public final class TeleportAccess {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Field REQUIREMENT = findRequirementField();
+    /** Prevents the re-executed command from being handled by this mod again. */
+    private static final ThreadLocal<Boolean> RUNNING = ThreadLocal.withInitial(() -> false);
 
     private TeleportAccess() {
     }
@@ -75,6 +82,45 @@ public final class TeleportAccess {
             patch(tp);
         } else {
             LOGGER.warn("[ForgeTeleportOnly] Root node 'tp' is not a redirect to 'teleport'; /tp left unchanged");
+        }
+    }
+
+    /**
+     * Vanilla entity selectors (@s, @p, @a, @e, @r) require permission level 2 inside the
+     * argument code. So, only for a /tp or /teleport typed by a real player without level 2,
+     * the same command string is executed once through the normal vanilla pipeline with the
+     * source raised to level 2 for that single execution. Nothing else is elevated: the first
+     * parsed node must be the patched root node of tp/teleport, and the elevated source is
+     * never stored or reused.
+     */
+    @SubscribeEvent
+    public static void onCommand(CommandEvent event) {
+        if (RUNNING.get()) {
+            return;
+        }
+        ParseResults<CommandSourceStack> parse = event.getParseResults();
+        CommandContextBuilder<CommandSourceStack> ctx = parse.getContext();
+        CommandSourceStack source = ctx.getSource();
+        if (!(source.getEntity() instanceof ServerPlayer) || source.hasPermission(2)) {
+            return;
+        }
+        List<ParsedCommandNode<CommandSourceStack>> nodes = ctx.getNodes();
+        if (nodes.isEmpty()) {
+            return;
+        }
+        CommandNode<CommandSourceStack> first = nodes.get(0).getNode();
+        CommandNode<CommandSourceStack> root = ctx.getRootNode();
+        boolean isTeleportRoot = first == root.getChild("tp") || first == root.getChild("teleport");
+        if (!isTeleportRoot || !(first.getRequirement() instanceof PlayerOrOriginal)) {
+            return;
+        }
+        event.setCanceled(true);
+        String command = parse.getReader().getString();
+        RUNNING.set(true);
+        try {
+            source.getServer().getCommands().performPrefixedCommand(source.withPermission(2), command);
+        } finally {
+            RUNNING.set(false);
         }
     }
 

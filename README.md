@@ -12,8 +12,11 @@ On `RegisterCommandsEvent` (lowest priority, so after vanilla and other mods) th
 
 No Mixin means no refmap and no obfuscation issues. Brigadier is not obfuscated, so the field name `requirement` is stable.
 
-## Known limitation
-Vanilla entity selectors (`@s`, `@p`, `@a`, `@e`, `@r`) require permission level 2 inside the argument parser. This mod does not change that. Without OP use player names and coordinates: `/tp Steve`, `/tp Alex Steve`, `/tp 100 64 -20`, `/tp ~ ~10 ~`.
+## Selectors (@s, @p, @a, @e, @r)
+Vanilla checks level 2 for selectors inside the argument code, not in the node requirement. So a `CommandEvent` handler does this only when ALL hold: the source is a real player, it has no level 2, and the first parsed node is the patched root `tp`/`teleport`. It cancels the event and runs the same command string once through `performPrefixedCommand` with `source.withPermission(2)` (a ThreadLocal guard prevents recursion). Errors and messages come from the vanilla pipeline. The elevated source exists only for that single tp/teleport execution.
+
+Trade-off: during that one execution the source has level 2. tp/teleport has no other permission-gated branches, so this only unlocks selectors. If you want zero elevation, the alternative is a Mixin on the selector permission check (harder to verify and a hard crash if a target is wrong).
+Client suggestions for selectors may be missing when the client has cheats off (the client checks level 2 itself); typing them manually works (to be verified in game).
 
 ## Build
 Needs JDK 17.

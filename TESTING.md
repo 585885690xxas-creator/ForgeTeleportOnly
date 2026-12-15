@@ -8,7 +8,9 @@ Setup: dedicated Forge 1.20.1 server, player without OP; also singleplayer with 
 | 2 | `/tp 100 70 100`, `/tp ~ ~5 ~` | teleports | not run |
 | 3 | `/tp <other player name>` | teleports to player | not run |
 | 4 | `/tp <playerA> <playerB>` (names) | A moves to B | not run |
-| 5 | `/tp @s ...` / `@a` without OP | vanilla selector error (known limitation) | not run |
+| 5 | `/tp @s 0 80 0`, `/tp @a @s`, `/tp @e[type=pig] @s`, `/tp @p` without OP | works (typed manually) | not run |
+| 5b | `/tp` with invalid args / unknown player | normal vanilla error message | not run |
+| 5c | `/gamemode creative @s` right after a `/tp @s` | still denied (no leftover elevation) | not run |
 | 6 | `/gamemode /give /effect /time /weather /ban /kick /op /deop /difficulty /summon /kill /stop` | denied / unknown | not run |
 | 7 | other mods' commands | unchanged permissions | not run |
 | 8 | OP player | unchanged | not run |
